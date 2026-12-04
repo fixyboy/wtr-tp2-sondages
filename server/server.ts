@@ -53,18 +53,17 @@ if (!ADMIN_TOKEN) {
 }
 
 const ROOMS = ["js", "php", "devops"];
-const participants = new Map<string, Participant>(); // socket.id → participant
+const participants = new Map<string, Participant>();
 const polls: Poll[] = [];
-const votes: Vote[] = []; // Conservés même si le participant se déconnecte.
+const votes: Vote[] = [];
 let nextPollId = 1;
 
 const app = express();
 const server = createServer(app);
 const io = new Server<ClientEvents, ServerEvents>(server, {
-    transports: ["websocket"], // Pas de polling, même au démarrage.
+    transports: ["websocket"],
 });
 
-// F1 : vérifier le pseudo AVANT d'accepter la connexion.
 io.use((socket, next) => {
     const pseudo: unknown = socket.handshake.auth.pseudo;
     if (typeof pseudo !== "string" || pseudo.trim() === "") {
@@ -79,12 +78,10 @@ io.use((socket, next) => {
     }
 
     participants.set(socket.id, { pseudo: cleanPseudo, room: null });
-    // Libérer aussi le pseudo si la connexion est interrompue pendant le handshake.
     socket.conn.once("close", () => participants.delete(socket.id));
     next();
 });
 
-// F3 : envoyer la liste uniquement à la salle concernée.
 function sendMembers(room: string) {
     const pseudos = [...participants.values()]
         .filter((participant) => participant.room === room)
@@ -93,7 +90,6 @@ function sendMembers(room: string) {
     io.to(room).emit("room:members", { room, pseudos });
 }
 
-// Le dernier sondage reste affiché après sa clôture.
 function getPollState(room: string): PollState {
     const poll = polls.filter((poll) => poll.room === room).at(-1) || null;
     const results = poll ? poll.choices.map((choice) => ({
@@ -103,7 +99,6 @@ function getPollState(room: string): PollState {
     return { room, poll, results };
 }
 
-// F9 : uniquement les participants de cette salle et les animateurs autorisés.
 function sendPoll(room: string) {
     const state = getPollState(room);
     io.to(room).emit("poll:state", state);
@@ -116,7 +111,6 @@ io.on("connection", (socket) => {
 
     socket.emit("session:ready", { pseudo: participant.pseudo, rooms: ROOMS });
 
-    // F2 : le serveur quitte l'ancienne salle avant de rejoindre la nouvelle.
     socket.on("room:join", (room) => {
         if (typeof room !== "string" || !ROOMS.includes(room)) {
             socket.emit("room:error", "Cette salle n'existe pas.");
@@ -134,7 +128,7 @@ io.on("connection", (socket) => {
         participant.room = room;
         socket.emit("room:joined", room);
         sendMembers(room);
-        socket.emit("poll:state", getPollState(room)); // F7 : arrivée en cours de sondage.
+        socket.emit("poll:state", getPollState(room));
     });
 
     socket.on("room:leave", () => {
@@ -146,7 +140,6 @@ io.on("connection", (socket) => {
         sendMembers(oldRoom);
     });
 
-    // F8 et F10 : chaque demande reçoit une réponse directe (acknowledgement).
     socket.on("poll:vote", (data, reply) => {
         if (typeof reply !== "function") return;
         if (typeof data !== "object" || data === null ||
@@ -189,7 +182,6 @@ io.on("connection", (socket) => {
     });
 });
 
-// F4 : même middleware que dans tp5_admin, dans un namespace séparé.
 const admin = io.of("/admin");
 admin.use((socket, next) => {
     const token: unknown = socket.handshake.auth.token;
@@ -203,7 +195,6 @@ admin.on("connection", (socket) => {
     socket.emit("admin:ready", ROOMS);
     ROOMS.forEach((room) => socket.emit("poll:state", getPollState(room)));
 
-    // F5 : une salle connue, une question, 2 à 4 choix distincts et non vides.
     socket.on("poll:open", (data, reply) => {
         if (typeof reply !== "function") return;
         if (typeof data !== "object" || data === null ||
@@ -249,7 +240,6 @@ admin.on("connection", (socket) => {
         sendPoll(data.room);
     });
 
-    // F6 : fermer le sondage et diffuser les résultats finaux.
     socket.on("poll:close", (room, reply) => {
         if (typeof reply !== "function") return;
         if (typeof room !== "string" || !ROOMS.includes(room)) {
