@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sondages — Animateur</title>
+</head>
+<body>
+    <h1>Espace animateur</h1>
+    <a href="/">Espace participants</a>
+    <p id="status" role="status">Non connecté</p>
+
+    <form id="login-form">
+        <label>Token <input id="token" type="password" autocomplete="off"></label>
+        <button>Connexion</button>
+    </form>
+
+    <section id="admin-section" hidden>
+        <p>Accès animateur autorisé. Les sondages seront ajoutés à l'étape 2.</p>
+        <button id="logout">Déconnexion</button>
+    </section>
+
+    <script src="/socket.io.js"></script>
+    <script>
+        const socket = io(`${location.protocol}//${location.hostname}:4000/admin`, {
+            autoConnect: false,
+            transports: ["websocket"],
+        });
+
+        const status = document.getElementById("status");
+        const loginForm = document.getElementById("login-form");
+        const adminSection = document.getElementById("admin-section");
+
+        loginForm.addEventListener("submit", (event) => {
+            event.preventDefault();
+            socket.auth = { token: document.getElementById("token").value };
+            socket.connect();
+        });
+
+        socket.on("connect", () => {
+            status.textContent = "Connecté en animateur";
+            loginForm.hidden = true;
+            adminSection.hidden = false;
+        });
+
+        socket.on("connect_error", (error) => {
+            status.textContent = "Connexion refusée : " + error.message;
+            loginForm.hidden = false;
+            adminSection.hidden = true;
+        });
+
+        document.getElementById("logout").addEventListener("click", () => {
+            socket.disconnect();
+        });
+
+        socket.on("disconnect", () => {
+            status.textContent = "Déconnecté";
+            loginForm.hidden = false;
+            adminSection.hidden = true;
+        });
+    </script>
+</body>
+</html>

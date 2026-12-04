@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sondages — Participants</title>
+</head>
+<body>
+    <h1>Sondages du salon</h1>
+    <a href="/admin.html">Espace animateur</a>
+    <p id="status" role="status">Non connecté</p>
+
+    <form id="login-form">
+        <label>Pseudo <input id="pseudo" autocomplete="off"></label>
+        <button>Connexion</button>
+    </form>
+
+    <section id="room-section" hidden>
+        <p id="me"></p>
+        <div id="rooms"></div>
+        <button id="leave">Quitter la salle</button>
+        <button id="logout">Déconnexion</button>
+        <p id="current">Salle actuelle : aucune</p>
+        <h2>Présents dans la salle</h2>
+        <ul id="members"></ul>
+    </section>
+
+    <script src="/socket.io.js"></script>
+    <script>
+        const socket = io(`${location.protocol}//${location.hostname}:4000`, {
+            autoConnect: false,
+            transports: ["websocket"],
+        });
+
+        const status = document.getElementById("status");
+        const loginForm = document.getElementById("login-form");
+        const roomSection = document.getElementById("room-section");
+        const members = document.getElementById("members");
+        let currentRoom = null;
+
+        loginForm.addEventListener("submit", (event) => {
+            event.preventDefault();
+            socket.auth = { pseudo: document.getElementById("pseudo").value };
+            socket.connect();
+        });
+
+        socket.on("session:ready", ({ pseudo, rooms }) => {
+            status.textContent = "Connecté";
+            loginForm.hidden = true;
+            roomSection.hidden = false;
+            document.getElementById("me").textContent = "Pseudo : " + pseudo;
+
+            const buttons = document.getElementById("rooms");
+            buttons.replaceChildren();
+            rooms.forEach((room) => {
+                const button = document.createElement("button");
+                button.textContent = room;
+                button.addEventListener("click", () => {
+                    socket.emit("room:join", room);
+                });
+                buttons.appendChild(button);
+            });
+        });
+
+        socket.on("connect_error", (error) => {
+            status.textContent = "Connexion refusée : " + error.message;
+            loginForm.hidden = false;
+        });
+
+        socket.on("room:joined", (room) => {
+            currentRoom = room;
+            status.textContent = "Connecté";
+            document.getElementById("current").textContent = "Salle actuelle : " + (room || "aucune");
+            members.replaceChildren();
+        });
+
+        socket.on("room:members", ({ room, pseudos }) => {
+            if (room !== currentRoom) return;
+            members.replaceChildren();
+            pseudos.forEach((pseudo) => {
+                const item = document.createElement("li");
+                item.textContent = pseudo;
+                members.appendChild(item);
+            });
+        });
+
+        socket.on("room:error", (reason) => {
+            status.textContent = reason;
+        });
+
+        document.getElementById("leave").addEventListener("click", () => {
+            if (socket.connected) socket.emit("room:leave");
+        });
+
+        document.getElementById("logout").addEventListener("click", () => {
+            socket.disconnect();
+        });
+
+        socket.on("disconnect", () => {
+            status.textContent = "Déconnecté";
+            loginForm.hidden = false;
+            roomSection.hidden = true;
+            currentRoom = null;
+            members.replaceChildren();
+            document.getElementById("current").textContent = "Salle actuelle : aucune";
+        });
+    </script>
+</body>
+</html>

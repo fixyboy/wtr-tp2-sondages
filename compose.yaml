@@ -1,0 +1,14 @@
+services:
+  server:
+    build: ./server
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-tp2-demo}
+    ports:
+      - "4000:4000"
+
+  client:
+    build: ./client
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
