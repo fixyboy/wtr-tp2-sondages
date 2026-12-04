@@ -16,7 +16,19 @@
     </form>
 
     <section id="admin-section" hidden>
-        <p>Accès animateur autorisé. Les sondages seront ajoutés à l'étape 2.</p>
+        <label>Salle <select id="room"></select></label>
+        <form id="poll-form">
+            <p><label>Question <input id="question" required></label></p>
+            <p><label>Choix 1 <input class="choice" required></label></p>
+            <p><label>Choix 2 <input class="choice" required></label></p>
+            <p><label>Choix 3 (facultatif) <input class="choice"></label></p>
+            <p><label>Choix 4 (facultatif) <input class="choice"></label></p>
+            <button>Ouvrir le sondage</button>
+        </form>
+        <h2 id="poll-title">Aucun sondage</h2>
+        <p id="poll-status"></p>
+        <ul id="results"></ul>
+        <button id="close" disabled>Clôturer le sondage</button>
         <button id="logout">Déconnexion</button>
     </section>
 
@@ -30,6 +42,69 @@
         const status = document.getElementById("status");
         const loginForm = document.getElementById("login-form");
         const adminSection = document.getElementById("admin-section");
+        const roomSelect = document.getElementById("room");
+        const pollForm = document.getElementById("poll-form");
+        const states = new Map();
+
+        function showPoll() {
+            const state = states.get(roomSelect.value);
+            const poll = state?.poll;
+            document.getElementById("poll-title").textContent = poll ? poll.question : "Aucun sondage";
+            document.getElementById("poll-status").textContent = poll ? (poll.open ? "Sondage ouvert" : "Clos — résultats finaux") : "";
+            document.getElementById("close").disabled = !poll?.open;
+
+            const list = document.getElementById("results");
+            list.replaceChildren();
+            if (!state) return;
+            state.results.forEach(({ choice, count }) => {
+                const item = document.createElement("li");
+                item.textContent = choice + " : " + count;
+                list.appendChild(item);
+            });
+        }
+
+        socket.on("admin:ready", (rooms) => {
+            states.clear();
+            roomSelect.replaceChildren();
+            rooms.forEach((room) => {
+                const option = document.createElement("option");
+                option.value = room;
+                option.textContent = room;
+                roomSelect.appendChild(option);
+            });
+            showPoll();
+        });
+
+        socket.on("poll:state", (state) => {
+            states.set(state.room, state);
+            showPoll();
+        });
+
+        roomSelect.addEventListener("change", showPoll);
+
+        pollForm.addEventListener("submit", (event) => {
+            event.preventDefault();
+            if (!socket.connected) return;
+            const choices = [...document.querySelectorAll(".choice")]
+                .map((input) => input.value.trim())
+                .filter((choice) => choice !== "");
+
+            socket.emit("poll:open", {
+                room: roomSelect.value,
+                question: document.getElementById("question").value,
+                choices,
+            }, (reply) => {
+                status.textContent = reply.message;
+                if (reply.ok) pollForm.reset();
+            });
+        });
+
+        document.getElementById("close").addEventListener("click", () => {
+            if (!socket.connected) return;
+            socket.emit("poll:close", roomSelect.value, (reply) => {
+                status.textContent = reply.message;
+            });
+        });
 
         loginForm.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -47,6 +122,7 @@
             status.textContent = "Connexion refusée : " + error.message;
             loginForm.hidden = false;
             adminSection.hidden = true;
+            states.clear();
         });
 
         document.getElementById("logout").addEventListener("click", () => {

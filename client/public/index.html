@@ -23,6 +23,14 @@
         <p id="current">Salle actuelle : aucune</p>
         <h2>Présents dans la salle</h2>
         <ul id="members"></ul>
+        <section id="poll-section" hidden>
+            <h2 id="question"></h2>
+            <p id="poll-status"></p>
+            <div id="choices"></div>
+            <p id="vote-status" role="status"></p>
+            <h3>Résultats</h3>
+            <ul id="results"></ul>
+        </section>
     </section>
 
     <script src="/socket.io.js"></script>
@@ -36,7 +44,9 @@
         const loginForm = document.getElementById("login-form");
         const roomSection = document.getElementById("room-section");
         const members = document.getElementById("members");
+        const pollSection = document.getElementById("poll-section");
         let currentRoom = null;
+        let currentPollId = null;
 
         loginForm.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -72,6 +82,8 @@
             status.textContent = "Connecté";
             document.getElementById("current").textContent = "Salle actuelle : " + (room || "aucune");
             members.replaceChildren();
+            pollSection.hidden = true;
+            currentPollId = null;
         });
 
         socket.on("room:members", ({ room, pseudos }) => {
@@ -86,6 +98,42 @@
 
         socket.on("room:error", (reason) => {
             status.textContent = reason;
+        });
+
+        socket.on("poll:state", ({ room, poll, results }) => {
+            if (room !== currentRoom) return;
+            pollSection.hidden = !poll;
+            if (!poll) return;
+
+            if (currentPollId !== poll.id) {
+                document.getElementById("vote-status").textContent = "";
+            }
+            currentPollId = poll.id;
+            document.getElementById("question").textContent = poll.question;
+            document.getElementById("poll-status").textContent = poll.open ? "Sondage ouvert" : "Clos — résultats finaux";
+
+            const choices = document.getElementById("choices");
+            choices.replaceChildren();
+            poll.choices.forEach((choice) => {
+                const button = document.createElement("button");
+                button.textContent = choice;
+                button.disabled = !poll.open;
+                button.addEventListener("click", () => {
+                    if (!socket.connected) return;
+                    socket.emit("poll:vote", { pollId: poll.id, choice }, (reply) => {
+                        document.getElementById("vote-status").textContent = reply.message;
+                    });
+                });
+                choices.appendChild(button);
+            });
+
+            const list = document.getElementById("results");
+            list.replaceChildren();
+            results.forEach(({ choice, count }) => {
+                const item = document.createElement("li");
+                item.textContent = choice + " : " + count;
+                list.appendChild(item);
+            });
         });
 
         document.getElementById("leave").addEventListener("click", () => {
@@ -103,6 +151,8 @@
             currentRoom = null;
             members.replaceChildren();
             document.getElementById("current").textContent = "Salle actuelle : aucune";
+            pollSection.hidden = true;
+            currentPollId = null;
         });
     </script>
 </body>
